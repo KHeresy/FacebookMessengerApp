@@ -1,0 +1,109 @@
+name: Update Homebrew Cask
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: update-homebrew-cask
+  cancel-in-progress: false
+
+jobs:
+  update-cask:
+    if: github.event.release.prerelease == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout HeresyApps tap
+        uses: actions/checkout@v7
+        with:
+          repository: KHeresy/HeresyApps
+          ref: main
+          token: ${{ secrets.HERESYAPPS_TOKEN }}
+          path: heresyapps
+
+      - name: Download release DMG and calculate SHA256
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          SOURCE_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$RELEASE_TAG" =~ ^v([0-9]+(\.[0-9]+)+)\+([0-9]{8})$ ]]; then
+            echo "Unexpected release tag format: $RELEASE_TAG" >&2
+            exit 1
+          fi
+
+          app_version="${BASH_REMATCH[1]}"
+          build_date="${BASH_REMATCH[3]}"
+          cask_version="${app_version},${build_date}"
+          asset_name="Facebook.Messenger-${app_version}-arm64.dmg"
+          download_dir="$RUNNER_TEMP/release"
+          mkdir -p "$download_dir"
+
+          gh release download "$RELEASE_TAG" \
+            --repo "$SOURCE_REPOSITORY" \
+            --pattern "$asset_name" \
+            --dir "$download_dir"
+
+          dmg="$download_dir/$asset_name"
+          if [[ ! -s "$dmg" ]]; then
+            echo "Release asset is missing or empty: $asset_name" >&2
+            exit 1
+          fi
+
+          sha256="$(sha256sum "$dmg" | cut -d ' ' -f1)"
+          echo "version=$cask_version" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "Downloaded $asset_name ($sha256)"
+
+      - name: Update cask version and SHA256
+        env:
+          CASK_VERSION: ${{ steps.release.outputs.version }}
+          CASK_SHA256: ${{ steps.release.outputs.sha256 }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+
+          cask = Path("heresyapps/Casks/facebook-messenger-app.rb")
+          text = cask.read_text(encoding="utf-8")
+          updates = (
+              (r'(?m)^  version "[^"]+"$', f'  version "{os.environ["CASK_VERSION"]}"'),
+              (r'(?m)^  sha256 "[0-9a-f]{64}"$', f'  sha256 "{os.environ["CASK_SHA256"]}"'),
+          )
+
+          for pattern, replacement in updates:
+              text, count = re.subn(pattern, lambda _: replacement, text, count=1)
+              if count != 1:
+                  raise SystemExit(f"Expected exactly one cask line matching {pattern!r}; found {count}")
+
+          cask.write_text(text, encoding="utf-8")
+          PY
+
+      - name: Check cask syntax
+        working-directory: heresyapps
+        run: ruby -c Casks/facebook-messenger-app.rb
+
+      - name: Commit and push cask update
+        working-directory: heresyapps
+        env:
+          CASK_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet -- Casks/facebook-messenger-app.rb; then
+            echo "Cask is already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/facebook-messenger-app.rb
+          git commit -m "facebook-messenger-app $CASK_VERSION"
+          git push origin HEAD:main
