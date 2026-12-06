@@ -80,3 +80,9 @@ npm run build -- --mac
     ```
     *(若您的安裝路徑不同，請自行調整)*
 3.  現在您應該可以順利開啟應用程式了。
+
+## Release 自動化
+
+正式發布非預發行版 GitHub Release 後，`.github/workflows/update-homebrew-cask.yml` 會下載該版本的 arm64 DMG、計算 SHA256，並更新 [KHeresy/HeresyApps](https://github.com/KHeresy/HeresyApps) 中的 Cask。
+
+請在本專案的 GitHub Actions Secrets 設定 `HERESYAPPS_TOKEN`。建議使用僅授權 `KHeresy/HeresyApps`，並具有 **Contents: read and write** 權限的 fine-grained token。HeresyApps 的 `main` 分支必須允許此 token 直接推送；若不允許，請將 workflow 改為建立 Pull Request。

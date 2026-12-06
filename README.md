@@ -25,6 +25,22 @@ A lightweight, Electron-based desktop application for [Facebook Messenger](https
 
 Download the latest installer for your operating system from the [Releases](https://github.com/KHeresy/FacebookMessengerApp/releases) page.
 
+### macOS (Homebrew)
+
+You can install the app from the [HeresyApps Homebrew Tap](https://github.com/KHeresy/HeresyApps):
+
+```bash
+brew tap KHeresy/apps https://github.com/KHeresy/HeresyApps
+brew install --cask KHeresy/apps/facebook-messenger-app
+```
+
+To update the app later:
+
+```bash
+brew update
+brew upgrade --cask facebook-messenger-app
+```
+
 ## Development
 
 ### Prerequisites
@@ -80,3 +96,9 @@ Since this application is not signed with an Apple Developer Certificate, macOS 
     ```
     *(Adjust the path if you installed it elsewhere)*
 3.  You should now be able to open the app.
+
+## Release automation
+
+Publishing a non-prerelease GitHub Release triggers `.github/workflows/update-homebrew-cask.yml`. The workflow downloads the release's arm64 DMG, calculates its SHA256, and updates the cask in [KHeresy/HeresyApps](https://github.com/KHeresy/HeresyApps).
+
+Configure the `HERESYAPPS_TOKEN` Actions secret in this repository with a fine-grained token limited to `KHeresy/HeresyApps` and the **Contents: read and write** permission. The tap's `main` branch must allow this token to push directly; otherwise, change the workflow to open a pull request.
