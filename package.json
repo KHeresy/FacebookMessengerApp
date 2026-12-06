@@ -1,20 +1,20 @@
 {
 	"name": "fbm",
 	"version": "1.6.0",
-	"description": "Facebook Messenger desktop app",
+	"description": "Unofficial third-party Electron desktop app for Facebook Messenger",
 	"main": "main.js",
 	"scripts": {
 		"start": "electron .",
 		"build": "electron-builder"
 	},
-	"keywords": [],
-	"author": "",
-	"license": "ISC",
+	"keywords": ["facebook", "messenger", "electron", "desktop"],
+	"author": "kheresy@gmail.com",
+	"license": "WTFPL",
 	"dependencies": {
 		"electron-window-state": "^5.0.3"
 	},
 	"devDependencies": {
-		"electron": "^45.5.0",
+		"electron": "^45.6.1",
 		"electron-builder": "^26.18.0"
 	},
 	"overrides": {
