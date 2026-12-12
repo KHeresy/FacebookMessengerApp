@@ -57,6 +57,8 @@ scoop update
 scoop update facebook-messenger-app
 ```
 
+If Messenger is already installed with NSIS, Scoop will not take over or remove that installation. We recommend closing Messenger, uninstalling the NSIS version from **Windows Settings > Apps**, and then installing it with Scoop to avoid confusion between two copies. If you want to keep your settings or other user data, do not delete the user data separately during uninstall; back up anything important first.
+
 ## Development
 
 ### Prerequisites

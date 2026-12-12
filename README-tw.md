@@ -41,6 +41,8 @@ scoop update
 scoop update facebook-messenger-app
 ```
 
+如果目前已透過 NSIS 安裝，Scoop 不會接管或移除該安裝。建議先關閉 Messenger，再從 Windows「設定 → 應用程式」解除安裝 NSIS 版本，之後再以 Scoop 安裝，避免同時留有兩份程式而混淆。若要保留設定或其他使用者資料，解除安裝時不要另外刪除資料；重要資料建議先備份。
+
 ## 開發
 
 ### 前置需求
