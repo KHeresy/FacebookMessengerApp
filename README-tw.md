@@ -25,6 +25,22 @@
 
 請至 [Releases](https://github.com/KHeresy/FacebookMessengerApp/releases) 頁面下載適用於您作業系統的最新安裝檔。
 
+### Windows（Scoop）
+
+下一個包含 Scoop 免安裝 ZIP 的正式 Release 發布後，可從 HeresyApps Bucket 安裝：
+
+```powershell
+scoop bucket add heresyapps https://github.com/KHeresy/HeresyApps
+scoop install heresyapps/facebook-messenger-app
+```
+
+日後更新：
+
+```powershell
+scoop update
+scoop update facebook-messenger-app
+```
+
 ## 開發
 
 ### 前置需求
@@ -57,7 +73,7 @@ npm start
 
 ```bash
 npm run build
-# 安裝檔位於： dist\Facebook Messenger.exe
+# NSIS 安裝檔與 Scoop ZIP 位於 dist/
 ```
 
 #### macOS
@@ -83,6 +99,4 @@ npm run build -- --mac
 
 ## Release 自動化
 
-正式發布非預發行版 GitHub Release 後，`.github/workflows/update-homebrew-cask.yml` 會下載該版本的 arm64 DMG、計算 SHA256，並更新 [KHeresy/HeresyApps](https://github.com/KHeresy/HeresyApps) 中的 Cask。
-
-請在本專案的 GitHub Actions Secrets 設定 `HERESYAPPS_TOKEN`。建議使用僅授權 `KHeresy/HeresyApps`，並具有 **Contents: read and write** 權限的 fine-grained token。HeresyApps 的 `main` 分支必須允許此 token 直接推送；若不允許，請將 workflow 改為建立 Pull Request。
+目前的 Tap 設計、Release 更新流程、GitHub token 設定與 Windows 套件管理方案，請參考[自動發布與套件管理規劃](AUTO-RELEASE.md)。

@@ -41,6 +41,22 @@ brew update
 brew upgrade --cask facebook-messenger-app
 ```
 
+### Windows (Scoop)
+
+After the first Scoop-compatible release is published, install from the HeresyApps bucket:
+
+```powershell
+scoop bucket add heresyapps https://github.com/KHeresy/HeresyApps
+scoop install heresyapps/facebook-messenger-app
+```
+
+To update it later:
+
+```powershell
+scoop update
+scoop update facebook-messenger-app
+```
+
 ## Development
 
 ### Prerequisites
@@ -73,7 +89,7 @@ npm start
 
 ```bash
 npm run build
-# Installer located at: dist\Facebook Messenger.exe
+# NSIS installer and Scoop ZIP are located in dist/
 ```
 
 #### macOS
@@ -99,6 +115,4 @@ Since this application is not signed with an Apple Developer Certificate, macOS 
 
 ## Release automation
 
-Publishing a non-prerelease GitHub Release triggers `.github/workflows/update-homebrew-cask.yml`. The workflow downloads the release's arm64 DMG, calculates its SHA256, and updates the cask in [KHeresy/HeresyApps](https://github.com/KHeresy/HeresyApps).
-
-Configure the `HERESYAPPS_TOKEN` Actions secret in this repository with a fine-grained token limited to `KHeresy/HeresyApps` and the **Contents: read and write** permission. The tap's `main` branch must allow this token to push directly; otherwise, change the workflow to open a pull request.
+See [自動發布與套件管理規劃](AUTO-RELEASE.md) for the current Homebrew Tap design, release workflow, required GitHub token, and Windows package manager evaluation.

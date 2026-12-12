@@ -82,7 +82,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: fbm-windows
-          path: dist/*.exe
+          path: |
+            dist/*.exe
+            dist/*.zip
 
       - name: Upload artifact (macOS)
         if: matrix.os == 'macos-latest'

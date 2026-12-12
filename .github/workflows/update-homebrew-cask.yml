@@ -1,4 +1,4 @@
-name: Update Homebrew Cask
+name: Update HeresyApps manifests
 
 on:
   release:
@@ -8,11 +8,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: update-homebrew-cask
+  group: update-heresyapps-manifests
   cancel-in-progress: false
 
 jobs:
-  update-cask:
+  update-manifests:
     if: github.event.release.prerelease == false
     runs-on: ubuntu-latest
     steps:
@@ -24,7 +24,7 @@ jobs:
           token: ${{ secrets.HERESYAPPS_TOKEN }}
           path: heresyapps
 
-      - name: Download release DMG and calculate SHA256
+      - name: Download release assets and calculate SHA256
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -41,7 +41,9 @@ jobs:
           app_version="${BASH_REMATCH[1]}"
           build_date="${BASH_REMATCH[3]}"
           cask_version="${app_version},${build_date}"
+          scoop_version="${app_version}.${build_date}"
           asset_name="Facebook.Messenger-${app_version}-arm64.dmg"
+          scoop_asset="Facebook Messenger-${app_version}.zip"
           download_dir="$RUNNER_TEMP/release"
           mkdir -p "$download_dir"
 
@@ -50,26 +52,58 @@ jobs:
             --pattern "$asset_name" \
             --dir "$download_dir"
 
+          gh release download "$RELEASE_TAG" \
+            --repo "$SOURCE_REPOSITORY" \
+            --pattern "$scoop_asset" \
+            --dir "$download_dir"
+
           dmg="$download_dir/$asset_name"
           if [[ ! -s "$dmg" ]]; then
             echo "Release asset is missing or empty: $asset_name" >&2
             exit 1
           fi
 
-          sha256="$(sha256sum "$dmg" | cut -d ' ' -f1)"
-          echo "version=$cask_version" >> "$GITHUB_OUTPUT"
-          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
-          echo "Downloaded $asset_name ($sha256)"
+          zip="$download_dir/$scoop_asset"
+          if [[ ! -s "$zip" ]]; then
+            echo "Release asset is missing or empty: $scoop_asset" >&2
+            exit 1
+          fi
 
-      - name: Update cask version and SHA256
+          python3 - "$zip" <<'PY'
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as archive:
+              if "Facebook Messenger.exe" not in archive.namelist():
+                  raise SystemExit("Scoop ZIP is missing Facebook Messenger.exe at its root")
+          PY
+
+          dmg_sha256="$(sha256sum "$dmg" | cut -d ' ' -f1)"
+          zip_sha256="$(sha256sum "$zip" | cut -d ' ' -f1)"
+          encoded_tag="${RELEASE_TAG/+/%2B}"
+          encoded_asset="${scoop_asset// /%20}"
+          scoop_url="https://github.com/${SOURCE_REPOSITORY}/releases/download/${encoded_tag}/${encoded_asset}"
+          echo "cask_version=$cask_version" >> "$GITHUB_OUTPUT"
+          echo "dmg_sha256=$dmg_sha256" >> "$GITHUB_OUTPUT"
+          echo "scoop_version=$scoop_version" >> "$GITHUB_OUTPUT"
+          echo "scoop_sha256=$zip_sha256" >> "$GITHUB_OUTPUT"
+          echo "scoop_url=$scoop_url" >> "$GITHUB_OUTPUT"
+          echo "Downloaded $asset_name ($dmg_sha256)"
+          echo "Downloaded $scoop_asset ($zip_sha256)"
+
+      - name: Update Homebrew Cask and Scoop manifest
         env:
-          CASK_VERSION: ${{ steps.release.outputs.version }}
-          CASK_SHA256: ${{ steps.release.outputs.sha256 }}
+          CASK_VERSION: ${{ steps.release.outputs.cask_version }}
+          CASK_SHA256: ${{ steps.release.outputs.dmg_sha256 }}
+          SCOOP_VERSION: ${{ steps.release.outputs.scoop_version }}
+          SCOOP_SHA256: ${{ steps.release.outputs.scoop_sha256 }}
+          SCOOP_URL: ${{ steps.release.outputs.scoop_url }}
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import os
           import re
+          import json
 
           cask = Path("heresyapps/Casks/facebook-messenger-app.rb")
           text = cask.read_text(encoding="utf-8")
@@ -84,26 +118,48 @@ jobs:
                   raise SystemExit(f"Expected exactly one cask line matching {pattern!r}; found {count}")
 
           cask.write_text(text, encoding="utf-8")
+
+          bucket = Path("heresyapps/bucket")
+          bucket.mkdir(parents=True, exist_ok=True)
+          manifest_path = bucket / "facebook-messenger-app.json"
+          if manifest_path.exists():
+              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          else:
+              manifest = {
+                  "description": "Unofficial Facebook Messenger desktop application",
+                  "homepage": "https://github.com/KHeresy/FacebookMessengerApp",
+                  "license": "WTFPL",
+                  "shortcuts": [["Facebook Messenger.exe", "Facebook Messenger"]],
+              }
+
+          manifest.update({
+              "version": os.environ["SCOOP_VERSION"],
+              "url": os.environ["SCOOP_URL"],
+              "hash": os.environ["SCOOP_SHA256"],
+          })
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY
 
-      - name: Check cask syntax
+      - name: Validate package manifests
         working-directory: heresyapps
-        run: ruby -c Casks/facebook-messenger-app.rb
+        run: |
+          ruby -c Casks/facebook-messenger-app.rb
+          python3 -m json.tool bucket/facebook-messenger-app.json > /dev/null
 
-      - name: Commit and push cask update
+      - name: Commit and push manifest updates
         working-directory: heresyapps
         env:
-          CASK_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
 
-          if git diff --quiet -- Casks/facebook-messenger-app.rb; then
-            echo "Cask is already up to date."
+          git add Casks/facebook-messenger-app.rb bucket/facebook-messenger-app.json
+          if git diff --cached --quiet; then
+            echo "HeresyApps manifests are already up to date."
             exit 0
           fi
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Casks/facebook-messenger-app.rb
-          git commit -m "facebook-messenger-app $CASK_VERSION"
+          git commit -m "facebook-messenger-app $RELEASE_TAG"
           git push origin HEAD:main

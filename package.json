@@ -32,7 +32,7 @@
 			"!page.html"
 		],
 		"win": {
-			"target": "nsis",
+			"target": ["nsis", "zip"],
 			"icon": "icon.ico",
 			"artifactName": "${productName}-${version}.${ext}"
 		},
