@@ -3,6 +3,12 @@ name: Update HeresyApps manifests
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Published release tag to update manifests from
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -13,7 +19,7 @@ concurrency:
 
 jobs:
   update-manifests:
-    if: github.event.release.prerelease == false
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
     runs-on: ubuntu-latest
     steps:
       - name: Checkout HeresyApps tap
@@ -28,7 +34,7 @@ jobs:
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
           SOURCE_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -43,7 +49,7 @@ jobs:
           cask_version="${app_version},${build_date}"
           scoop_version="${app_version}.${build_date}"
           asset_name="Facebook.Messenger-${app_version}-arm64.dmg"
-          scoop_asset="Facebook Messenger-${app_version}.zip"
+          scoop_asset="Facebook.Messenger-${app_version}.zip"
           download_dir="$RUNNER_TEMP/release"
           mkdir -p "$download_dir"
 
