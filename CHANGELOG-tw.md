@@ -5,6 +5,21 @@
 說明：如果僅有版本號最後的日期更新（例如 v1.3.0.YYYYMMDD），代表該版本僅更新第三方套件（Electron）。
 
 
+## [v1.7.0] - 2026-12-27
+- fix: 限制 Facebook 登入／驗證彈出視窗不載入應用程式 preload，並套用相同的 HTTPS 與導覽限制
+- fix: 補上 `copy-to-clipboard`（含型別與長度檢查）與 `get-hide-top-bar` IPC 的主視窗來源驗證
+- fix: 跳脫載入失敗錯誤頁 HTML 中的動態文字與錯誤代碼
+- fix: 保留作用中原生 `Notification` 實例參照，避免 Windows 上提早被 GC 回收導致點擊失效
+- fix: `config.json` 改為先寫暫存檔再 `rename` 的原子寫入，降低異常結束造成設定檔損毀的風險
+- fix: Scoop 安裝時將開機自動啟動路徑正規化至 `current`，並在 Scoop `pre_uninstall` 清除對應的 Run 登錄檔項目
+- improve: 補齊其餘對話框按鈕與錯誤標題的翻譯（`OK`、`Update Check Failed`、`Startup Error`）
+- improve: 隱藏 Facebook 通知改以不依賴語言的 `href` 選取器為主，並將多語言 `aria-label` 備援限定於 `[role="banner"]` 內
+- refactor: 移除與 `show: true` 重複的 `ready-to-show` 監聽器
+- perf: 將 `MutationObserver` 防抖改為 500ms 節流（含尾端執行）、備援輪詢放寬至 3 秒，並減少未讀藍點偵測的 DOM 與排版查詢
+- test: 驗證 Scoop 啟動路徑正規化、設定檔原子寫入與 preload 效能優化（共 53 項測試）
+- build: 將 `electron-builder` 的 `files` 設定改為白名單，避免將測試、文件等不必要檔案打包進安裝檔
+- build: 升級 Electron 至 45.8.2
+
 ## [v1.6.0] - 2026-10-10
 - improve: 工作列未讀提示改由對話列藍點控制，加入穩定清除延遲並在清單暫不可用時保留狀態
 - fix: 藍點偵測獨立於預覽解析；手動清除工作列提示時保留待送出的預覽通知

@@ -1,11 +1,26 @@
 const { ipcRenderer } = require('electron');
 
 // --- Helper Functions ---
-function debounce(func, wait) {
-    let timeout;
+function throttle(func, wait) {
+    let lastRun = 0;
+    let timeout = null;
     return function (...args) {
-        clearTimeout(timeout);
-        timeout = setTimeout(() => func.apply(this, args), wait);
+        const now = Date.now();
+        const remaining = wait - (now - lastRun);
+        if (remaining <= 0) {
+            if (timeout) {
+                clearTimeout(timeout);
+                timeout = null;
+            }
+            lastRun = now;
+            func.apply(this, args);
+        } else if (!timeout) {
+            timeout = setTimeout(() => {
+                timeout = null;
+                lastRun = Date.now();
+                func.apply(this, args);
+            }, remaining);
+        }
     };
 }
 
@@ -77,21 +92,24 @@ function fingerprint(value) {
     return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
-function hasUnreadDot(row) {
+function hasUnreadDot(row, rowRect = row.getBoundingClientRect()) {
     // Scope the visual fallback to a small, empty blue circle in one conversation
     // row. Exclude dots that overlap the avatar so presence indicators do not count.
-    const rowRect = row.getBoundingClientRect();
     if (rowRect.width <= 0 || rowRect.height <= 0) return false;
-    const avatar = row.querySelector('img');
-    const avatarRect = avatar?.getBoundingClientRect();
     const candidates = row.querySelectorAll('span, div');
+    let avatarRect;
+    let avatarChecked = false;
     for (const element of candidates) {
-        if (element.textContent.trim()) continue;
+        if (element.childElementCount > 0 || element.textContent.trim()) continue;
         const rect = element.getBoundingClientRect();
         if (rect.width < 6 || rect.width > 16 || rect.height < 6 || rect.height > 16 ||
             Math.abs(rect.width - rect.height) > 2 ||
             rect.left < rowRect.left - 1 || rect.right > rowRect.right + 1 ||
             rect.top < rowRect.top || rect.bottom > rowRect.bottom) continue;
+        if (!avatarChecked) {
+            avatarChecked = true;
+            avatarRect = row.querySelector('img')?.getBoundingClientRect();
+        }
         if (avatarRect && rect.left < avatarRect.right && rect.right > avatarRect.left &&
             rect.top < avatarRect.bottom && rect.bottom > avatarRect.top) continue;
         const style = window.getComputedStyle(element);
@@ -131,8 +149,9 @@ function getConversationSnapshot() {
         if (scannedRows.has(row)) continue;
         scannedRows.add(row);
         const rowRect = row.getBoundingClientRect();
-        available ||= rowRect.width > 0 && rowRect.height > 0;
-        const unreadDot = hasUnreadDot(row);
+        const rowVisible = rowRect.width > 0 && rowRect.height > 0;
+        available ||= rowVisible;
+        const unreadDot = rowVisible ? hasUnreadDot(row, rowRect) : false;
         hasBlueDot ||= unreadDot;
         visibleUnread ||= unreadDot;
         const texts = [...row.querySelectorAll('[dir="auto"]')]
@@ -355,14 +374,34 @@ ipcRenderer.on('toggle-top-bar', (event, hide) => {
     setTopBarVisibility(hide);
 });
 
+// Language-independent selectors first; localized aria-labels are only a
+// fallback for the notification bell (a div[role=button] without href) and are
+// scoped to the top banner so same-named controls elsewhere are unaffected.
+const NOTIFICATION_BELL_LABELS = [
+    'Notifications',      // en / fr
+    '通知',               // zh-TW / zh-CN / zh-HK / ja
+    '알림',               // ko
+    'Notificaciones',     // es
+    'Notificações',       // pt
+    'Benachrichtigungen', // de
+    'Notifiche',          // it
+    'Thông báo',          // vi
+    'การแจ้งเตือน',       // th
+    'Pemberitahuan',      // id
+    'Уведомления'         // ru
+];
+
 function injectStyles() {
+    const labelSelectors = [...new Set(NOTIFICATION_BELL_LABELS)]
+        .map(label => `[role="banner"] [aria-label="${label.replace(/["\\]/g, '\\$&')}"]`);
     const style = document.createElement('style');
+    style.id = 'fbm-hide-notifications-style';
     style.textContent = `
-        div[aria-label="Notifications"], div[aria-label="通知"],
-        a[href*="/notifications/"] { display: none !important; }
-        div[aria-label="Notifications"] span, div[aria-label="通知"] span { display: none !important; }
+        a[href*="/notifications/"],
+        [role="banner"] a[href*="/notifications"],
+        ${labelSelectors.join(',\n        ')} { display: none !important; }
     `;
-    document.head.appendChild(style);
+    (document.head || document.documentElement).appendChild(style);
 }
 
 function drawBadge(count) {
@@ -439,15 +478,15 @@ window.addEventListener('DOMContentLoaded', () => {
     setTopBarVisibility(shouldHideTopBar);
     ipcRenderer.send('register-attention-icon', drawBadge('!'));
     updateBadge();
-    const debouncedUpdateBadge = debounce(updateBadge, 200);
-    const observer = new MutationObserver(debouncedUpdateBadge);
+    const throttledUpdateBadge = throttle(updateBadge, 500);
+    const observer = new MutationObserver(throttledUpdateBadge);
     observer.observe(document.body, {
         childList: true, subtree: true, characterData: true, attributes: true,
         attributeFilter: ['class', 'style', 'aria-label', 'aria-selected', 'aria-current']
     });
     const titleElement = document.querySelector('title');
     if (titleElement) {
-        new MutationObserver(debouncedUpdateBadge).observe(titleElement, { childList: true, subtree: true, characterData: true });
+        new MutationObserver(throttledUpdateBadge).observe(titleElement, { childList: true, subtree: true, characterData: true });
     }
-    setInterval(updateBadge, 2000);
+    setInterval(updateBadge, 3000);
 });

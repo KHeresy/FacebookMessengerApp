@@ -1,6 +1,6 @@
 {
 	"name": "fbm",
-	"version": "1.6.0",
+	"version": "1.7.0",
 	"description": "Unofficial third-party Electron desktop app for Facebook Messenger",
 	"main": "main.js",
 	"scripts": {
@@ -28,8 +28,11 @@
 			"output": "dist"
 		},
 		"files": [
-			"**/*",
-			"!page.html"
+			"main.js",
+			"preload.js",
+			"translations.js",
+			"package.json",
+			"LICENSE"
 		],
 		"win": {
 			"target": ["nsis", "zip"],

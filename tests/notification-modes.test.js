@@ -5,10 +5,13 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function startApp() {
+function startApp(options = {}) {
+  const { execPath, existingFiles = [], pathModule = path } = options;
   const handlers = new EventEmitter();
   const notifications = [];
   const savedConfigs = [];
+  const loginItemGetCalls = [];
+  const loginItemSetCalls = [];
   const timers = new Map();
   let nextTimer = 0;
   let now = 0;
@@ -52,7 +55,13 @@ function startApp() {
   app.getPath = () => 'test-user-data';
   app.requestSingleInstanceLock = () => true;
   app.whenReady = () => Promise.resolve();
-  app.getLoginItemSettings = () => ({ openAtLogin: false });
+  app.getLoginItemSettings = (...args) => {
+    loginItemGetCalls.push(args);
+    return { openAtLogin: false };
+  };
+  app.setLoginItemSettings = (...args) => {
+    loginItemSetCalls.push(args);
+  };
   app.getVersion = () => '1.4.0';
   app.setAppUserModelId = () => {};
 
@@ -74,13 +83,24 @@ function startApp() {
     ipcMain: handlers,
     clipboard: {}
   };
-  const configFile = path.join('test-user-data', 'config.json');
+  const configFile = pathModule.join('test-user-data', 'config.json');
+  const tempFiles = new Map();
   const fileSystem = {
-    existsSync: () => false,
+    existsSync: name => tempFiles.has(name) || existingFiles.includes(name),
     readFileSync: () => '',
     writeFileSync: (name, content) => {
-      assert.equal(name, configFile);
-      savedConfigs.push(JSON.parse(content));
+      assert.equal(name, `${configFile}.tmp`);
+      tempFiles.set(name, content);
+    },
+    renameSync: (from, to) => {
+      assert.equal(from, `${configFile}.tmp`);
+      assert.equal(to, configFile);
+      assert.ok(tempFiles.has(from));
+      savedConfigs.push(JSON.parse(tempFiles.get(from)));
+      tempFiles.delete(from);
+    },
+    unlinkSync: name => {
+      tempFiles.delete(name);
     }
   };
   const clock = { now: () => now };
@@ -90,11 +110,11 @@ function startApp() {
       if (name === 'electron') return electron;
       if (name === 'electron-window-state') return () => ({ manage: () => {} });
       if (name === 'fs') return fileSystem;
-      if (name === 'path') return path;
+      if (name === 'path') return pathModule;
       if (name === './translations') return require('../translations');
       throw new Error(`Unexpected dependency: ${name}`);
     },
-    process: { argv: [], platform: 'win32', versions: {} },
+    process: { argv: [], platform: 'win32', versions: {}, execPath },
     __dirname: path.join(__dirname, '..'),
     console,
     Date: clock,
@@ -116,6 +136,8 @@ function startApp() {
     permissions,
     notifications,
     savedConfigs,
+    loginItemGetCalls,
+    loginItemSetCalls,
     tick: value => { now = value; },
     advance: duration => {
       const target = now + duration;
@@ -1312,4 +1334,116 @@ test('Facebook E2EE conversation links are scanned and their IPC notification is
   assert.equal(state.notifications.length, 1);
   assert.equal(state.notifications[0].title, 'Name 27146404911639725');
   assert.equal(state.notifications[0].body, 'New E2EE message');
+});
+
+test('Scoop versioned install normalizes startup login item path to current junction', async () => {
+  const currentExe = 'C:\\Users\\test\\scoop\\apps\\facebook-messenger-app\\current\\Facebook Messenger.exe';
+  const versionedExe = 'C:\\Users\\test\\scoop\\apps\\facebook-messenger-app\\1.7.0.20261227\\Facebook Messenger.exe';
+  const state = startApp({ execPath: versionedExe, existingFiles: [currentExe], pathModule: path.win32 });
+  await state.ready();
+
+  assert.equal(JSON.stringify(state.loginItemGetCalls), JSON.stringify([[{ path: currentExe }]]));
+
+  const view = state.menu.find(item => item.label === '檢視');
+  const startup = view.submenu.find(item => item.label === '開機自動啟動');
+  startup.click({ checked: true });
+
+  assert.equal(JSON.stringify(state.loginItemSetCalls), JSON.stringify([[{ openAtLogin: true, path: currentExe }]]));
+});
+
+test('non-Scoop install leaves login item path unset', async () => {
+  const nsisExe = 'C:\\Users\\test\\AppData\\Local\\Programs\\fbm\\Facebook Messenger.exe';
+  const state = startApp({ execPath: nsisExe, pathModule: path.win32 });
+  await state.ready();
+
+  assert.equal(JSON.stringify(state.loginItemGetCalls), JSON.stringify([[]]));
+
+  const view = state.menu.find(item => item.label === '檢視');
+  const startup = view.submenu.find(item => item.label === '開機自動啟動');
+  startup.click({ checked: true });
+
+  assert.equal(JSON.stringify(state.loginItemSetCalls), JSON.stringify([[{ openAtLogin: true }]]));
+});
+
+test('conversation snapshot reuses rowRect, skips container nodes, and lazily queries avatars', () => {
+  const state = startPreload();
+  let rowRectCalls = 0;
+  let containerRectCalls = 0;
+  let imgQueries = 0;
+  const container = {
+    childElementCount: 1,
+    get textContent() { throw new Error('Should not read textContent on container nodes'); },
+    getBoundingClientRect: () => {
+      containerRectCalls++;
+      return { left: 254, right: 266, top: 30, bottom: 42, width: 12, height: 12 };
+    }
+  };
+  const base = state.thread('123', 'Hello', false);
+  base.row.getBoundingClientRect = () => {
+    rowRectCalls++;
+    return { left: 0, right: 300, top: 0, bottom: 72, width: 300, height: 72 };
+  };
+  base.row.querySelector = selector => {
+    if (selector === 'img') {
+      imgQueries++;
+      return { getBoundingClientRect: () => ({ left: 0, right: 48, top: 12, bottom: 60, width: 48, height: 48 }) };
+    }
+    return null;
+  };
+  base.row.dots = [container];
+  state.rows([base]);
+  state.scan();
+
+  assert.equal(rowRectCalls, 1);
+  assert.equal(containerRectCalls, 0);
+  assert.equal(imgQueries, 0);
+
+  base.row.dots = [container, state.dot()];
+  state.scan();
+  assert.equal(rowRectCalls, 2);
+  assert.equal(containerRectCalls, 0);
+  assert.equal(imgQueries, 1);
+});
+
+test('throttle runs leading call immediately and trailing call after cooldown without starving', () => {
+  let now = 1000;
+  let nextTimer = 0;
+  const timers = new Map();
+  const source = fs.readFileSync(path.join(__dirname, '..', 'preload.js'), 'utf8');
+  const context = vm.createContext({
+    require: () => ({ ipcRenderer: { sendSync: () => false, on: () => {}, send: () => {} } }),
+    window: { addEventListener: () => {}, getComputedStyle: () => ({}) },
+    document: { body: {}, title: 'Messenger | Facebook', querySelectorAll: () => [], createElement: () => ({}) },
+    location: { href: 'https://www.facebook.com/messages/' },
+    Date: { now: () => now },
+    setTimeout: (callback, delay) => {
+      const id = ++nextTimer;
+      timers.set(id, { callback, due: now + delay });
+      return id;
+    },
+    clearTimeout: id => timers.delete(id),
+    URL,
+    console
+  });
+  vm.runInContext(source, context);
+  const calls = [];
+  context.record = value => calls.push({ value, now });
+  const throttled = vm.runInContext('throttle(record, 500)', context);
+
+  throttled('first');
+  now = 1100;
+  throttled('second');
+  now = 1300;
+  throttled('third');
+  assert.equal(JSON.stringify(calls), JSON.stringify([{ value: 'first', now: 1000 }]));
+  assert.equal(timers.size, 1);
+
+  const [[id, timer]] = [...timers];
+  timers.delete(id);
+  now = timer.due;
+  timer.callback();
+  assert.equal(JSON.stringify(calls), JSON.stringify([
+    { value: 'first', now: 1000 },
+    { value: 'second', now: 1500 }
+  ]));
 });

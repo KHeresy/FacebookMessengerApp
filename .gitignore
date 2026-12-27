@@ -2,3 +2,6 @@
 /build
 /dist
 /node_modules
+/page.html
+/viewer-visible.html
+/viewer-hidden.html

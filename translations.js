@@ -55,7 +55,11 @@ module.exports = {
     later: 'Later',
     ignoreUpdate: 'Ignore this version',
     loadFailedTitle: 'Messenger Load Failed',
-    loadFailedMessage: 'Please check your internet connection or click the button below to retry.'
+    loadFailedMessage: 'Please check your internet connection or click the button below to retry.',
+    ok: 'OK',
+    updateCheckFailed: 'Update Check Failed',
+    startupError: 'Startup Error',
+    startupErrorMessage: 'Failed to start application: {error}'
   },
   'zh-TW': {
     edit: '編輯',
@@ -113,6 +117,10 @@ module.exports = {
     later: '稍後',
     ignoreUpdate: '忽略此次更新',
     loadFailedTitle: 'Messenger 載入失敗',
-    loadFailedMessage: '請檢查您的網路連線，或點擊下方按鈕重新嘗試。'
+    loadFailedMessage: '請檢查您的網路連線，或點擊下方按鈕重新嘗試。',
+    ok: '確定',
+    updateCheckFailed: '檢查更新失敗',
+    startupError: '啟動錯誤',
+    startupErrorMessage: '應用程式啟動失敗：{error}'
   }
 };

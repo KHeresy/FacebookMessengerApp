@@ -67,11 +67,18 @@ function loadConfig() {
 }
 
 function saveConfig() {
+  const tempPath = `${configPath}.tmp`;
   try {
     const config = { language: currentLang, checkForUpdates, ignoredVersion, hideTopBar, notificationsEnabled, showMessagePreviews, notificationMode, notificationCooldownMs };
-    fs.writeFileSync(configPath, JSON.stringify(config, null, 2));
+    fs.writeFileSync(tempPath, JSON.stringify(config, null, 2), 'utf8');
+    fs.renameSync(tempPath, configPath);
   } catch (e) {
     console.error('Failed to save config:', e);
+    try {
+      if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+    } catch {
+      // Ignore cleanup failure
+    }
   }
 }
 
@@ -188,24 +195,99 @@ if (!gotTheLock) {
     }
   }
 
+  function isFacebookAuthPage(url) {
+    try {
+      const { hostname, pathname, protocol } = new URL(url);
+      return protocol === 'https:' &&
+        (hostname === 'facebook.com' || hostname.endsWith('.facebook.com')) &&
+        (pathname.includes('/two_step_verification') || pathname.includes('/login') ||
+          pathname.includes('/dialog/') || pathname.includes('/checkpoint'));
+    } catch {
+      return false;
+    }
+  }
+
   function allowWebNotifications(url) {
     return notificationsEnabled && notificationMode === NOTIFICATION_MODES.WEB && isFacebookOrigin(url);
   }
 
+  const MAX_CLIPBOARD_TEXT_LENGTH = 1000000;
+
   ipcMain.on('copy-to-clipboard', (event, text) => {
-    if (text) {
+    if (isMainWindowEvent(event) && typeof text === 'string' && text.length > 0 && text.length <= MAX_CLIPBOARD_TEXT_LENGTH) {
       clipboard.writeText(text);
     }
   });
 
   ipcMain.on('get-hide-top-bar', (event) => {
-    event.returnValue = hideTopBar;
+    event.returnValue = isMainWindowEvent(event) ? hideTopBar : false;
   });
 
   // Helper to get text based on current language
   function t(key) {
     const langData = translations[currentLang] || translations['zh-TW'] || translations['en'];
     return langData[key] || key;
+  }
+
+  function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  }
+
+  const activeNotifications = new Set();
+
+  function displayNotification(options) {
+    const notification = new Notification(options);
+    activeNotifications.add(notification);
+
+    const release = () => activeNotifications.delete(notification);
+
+    notification.on('click', () => {
+      release();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.focus();
+      }
+    });
+    notification.on('close', release);
+    notification.on('failed', (event, error) => {
+      release();
+      console.error('[Messenger notification] Native notification failed:', error);
+    });
+
+    try {
+      notification.show();
+    } catch (error) {
+      release();
+      console.error('[Messenger notification] Could not show native notification:', error);
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.flashFrame(true);
+  }
+
+  function getLoginItemPath() {
+    if (process.platform !== 'win32' || !process.execPath) return undefined;
+    const versionDir = path.dirname(process.execPath);
+    const appDir = path.dirname(versionDir);
+    const appsDir = path.dirname(appDir);
+    if (path.basename(appsDir).toLowerCase() !== 'apps' ||
+        path.basename(versionDir).toLowerCase() === 'current') {
+      return undefined;
+    }
+    const currentExe = path.join(appDir, 'current', path.basename(process.execPath));
+    try {
+      return fs.existsSync(currentExe) ? currentExe : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  function isLaunchAtStartupEnabled() {
+    const loginItemPath = getLoginItemPath();
+    return (loginItemPath ? app.getLoginItemSettings({ path: loginItemPath }) : app.getLoginItemSettings()).openAtLogin;
+  }
+
+  function setLaunchAtStartup(openAtLogin) {
+    const loginItemPath = getLoginItemPath();
+    app.setLoginItemSettings(loginItemPath ? { openAtLogin, path: loginItemPath } : { openAtLogin });
   }
 
   // Helper to safely open external URLs (only http: and https: protocols allowed)
@@ -278,13 +360,13 @@ if (!gotTheLock) {
           type: 'info',
           title: t('noUpdateAvailable'),
           message: t('latestVersionMessage'),
-          buttons: ['OK']
+          buttons: [t('ok')]
         });
       }
     } catch (err) {
       console.error('Update check failed:', err);
       if (manual) {
-        dialog.showErrorBox('Update Check Failed', err.message);
+        dialog.showErrorBox(t('updateCheckFailed'), err.message);
       }
     }
   }
@@ -313,7 +395,7 @@ if (!gotTheLock) {
                   type: 'info',
                   title: t('showCurrentUrl'),
                   message: win.webContents.getURL(),
-                  buttons: ['OK']
+                  buttons: [t('ok')]
                 });
               }
             }
@@ -330,21 +412,11 @@ if (!gotTheLock) {
             label: t('sendTestNotification'),
             click: () => {
               setTimeout(() => {
-                const notification = new Notification({
+                displayNotification({
                   title: t('testNotificationTitle'),
                   body: t('testNotificationBody'),
                   silent: false
                 });
-
-                notification.on('click', () => {
-                  if (mainWindow) {
-                    if (mainWindow.isMinimized()) mainWindow.restore();
-                    mainWindow.focus();
-                  }
-                });
-
-                notification.show();
-                if (mainWindow) mainWindow.flashFrame(true);
               }, 3000);
             }
           }
@@ -459,11 +531,9 @@ if (!gotTheLock) {
             {
               label: t('launchAtStartup'),
               type: 'checkbox',
-              checked: app.getLoginItemSettings().openAtLogin,
+              checked: isLaunchAtStartupEnabled(),
               click: (menuItem) => {
-                app.setLoginItemSettings({
-                  openAtLogin: menuItem.checked
-                });
+                setLaunchAtStartup(menuItem.checked);
               }
             },
             { type: 'separator' },
@@ -527,7 +597,7 @@ if (!gotTheLock) {
                   type: 'info',
                   title: t('about'),
                   message: `Facebook Messenger\nVersion: ${app.getVersion()}\nElectron: ${process.versions.electron}\nChrome: ${process.versions.chrome}`,
-                  buttons: ['OK', t('github')],
+                  buttons: [t('ok'), t('github')],
                   defaultId: 0,
                   cancelId: 0
                 });
@@ -685,26 +755,11 @@ if (!gotTheLock) {
     };
 
     const showNotification = (preview = '', sender = '') => {
-      const notification = new Notification({
+      displayNotification({
         title: showMessagePreviews && sender ? sender : t('newMessengerMessageTitle'),
         body: showMessagePreviews && preview ? preview : t('newMessengerMessageBody'),
         silent: false
       });
-
-      notification.on('click', () => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          if (mainWindow.isMinimized()) mainWindow.restore();
-          mainWindow.focus();
-        }
-      });
-
-      notification.on('failed', (event, error) => console.error('[Messenger notification] Native notification failed:', error));
-      try {
-        notification.show();
-      } catch (error) {
-        console.error('[Messenger notification] Could not show native notification:', error);
-      }
-      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.flashFrame(true);
     };
 
     const combineMessagePreviews = (messages, notificationSender = '') => {
@@ -950,11 +1005,6 @@ if (!gotTheLock) {
     // and restore the maximized or full screen state
     mainWindowState.manage(mainWindow);
 
-    // Show window when ready to show
-    mainWindow.once('ready-to-show', () => {
-      mainWindow.show();
-    });
-
     // Reset retry counter on successful load
     mainWindow.webContents.on('did-finish-load', () => {
       redirectRetryCount = 0;
@@ -1002,10 +1052,10 @@ if (!gotTheLock) {
         const errorHtml = `
           <html>
             <body style="font-family: sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; background: #f0f2f5; margin: 0; padding: 20px; text-align: center;">
-              <h2 style="color: #1c1e21;">${t('loadFailedTitle')}</h2>
-              <p style="color: #65676b;">${errorDescription} (${errorCode})</p>
-              <p style="font-size: 14px; color: #8a8d91;">${t('loadFailedMessage')}</p>
-              <button onclick="location.href='https://www.facebook.com/messages/'" style="padding: 12px 24px; background: #0084ff; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 16px; margin-top: 10px;">${t('reload')}</button>
+              <h2 style="color: #1c1e21;">${escapeHtml(t('loadFailedTitle'))}</h2>
+              <p style="color: #65676b;">${escapeHtml(errorDescription)} (${escapeHtml(errorCode)})</p>
+              <p style="font-size: 14px; color: #8a8d91;">${escapeHtml(t('loadFailedMessage'))}</p>
+              <button onclick="location.href='https://www.facebook.com/messages/'" style="padding: 12px 24px; background: #0084ff; color: white; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 16px; margin-top: 10px;">${escapeHtml(t('reload'))}</button>
             </body>
           </html>
         `;
@@ -1079,66 +1129,67 @@ if (!gotTheLock) {
       menu.popup(mainWindow);
     });
 
-    // Intercept in-page navigation (e.g. clicking links)
-    mainWindow.webContents.on('will-navigate', (event, url) => {
-      try {
-        const parsedUrl = new URL(url);
-        const hostname = parsedUrl.hostname;
-        const pathname = parsedUrl.pathname;
+    function attachNavigationGuards(targetWebContents) {
+      // Intercept in-page navigation (e.g. clicking links)
+      targetWebContents.on('will-navigate', (event, url) => {
+        try {
+          if (isMessengerPage(url) || isFacebookAuthPage(url)) {
+            return;
+          }
 
-        // Allow navigation to messenger.com or facebook.com/messages
-        if (hostname === 'www.messenger.com' || hostname === 'm.messenger.com' ||
-          ((hostname === 'www.facebook.com' || hostname === 'm.facebook.com') && pathname.startsWith('/messages'))) {
-          return;
+          // For everything else (including l.facebook.com, generic facebook.com, and external sites),
+          // block navigation and open externally.
+          event.preventDefault();
+          safeOpenExternal(url);
+        } catch (e) {
+          console.error('Navigation error:', e);
         }
+      });
 
-        // Allow navigation to facebook login/auth pages
-        // Common paths: /login.php, /vX.X/dialog/oauth, /checkpoint, etc.
-        if ((hostname === 'facebook.com' || hostname.endsWith('.facebook.com')) &&
-            (pathname.includes('/two_step_verification') || pathname.includes('/login') || pathname.includes('/dialog/') || pathname.includes('/checkpoint'))) {
-          return;
-        }
+      // Open links externally (handling target="_blank" / window.open)
+      targetWebContents.setWindowOpenHandler(({ url }) => {
+        try {
+          // If it's a messenger.com link or facebook.com/messages link, keep it in the app (main window)
+          if (isMessengerPage(url)) {
+            if (mainWindow && !mainWindow.isDestroyed()) {
+              mainWindow.loadURL(url);
+              if (mainWindow.isMinimized()) mainWindow.restore();
+              mainWindow.focus();
+            }
+            return { action: 'deny' };
+          }
 
-        // For everything else (including l.facebook.com, generic facebook.com, and external sites),
-        // block navigation and open externally.
-        event.preventDefault();
-        safeOpenExternal(url);
-      } catch (e) {
-        console.error('Navigation error:', e);
-      }
-    });
+          // If it's a specific facebook auth link, allow it to open a popup window (standard behavior)
+          // without the app preload script, and enforce the same navigation guards on it.
+          if (isFacebookAuthPage(url)) {
+            return {
+              action: 'allow',
+              overrideBrowserWindowOptions: {
+                webPreferences: {
+                  nodeIntegration: false,
+                  contextIsolation: true,
+                  sandbox: true,
+                  preload: undefined
+                }
+              }
+            };
+          }
 
-    // Open links externally (handling target="_blank" / window.open)
-    mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-      try {
-        const parsedUrl = new URL(url);
-        const hostname = parsedUrl.hostname;
-        const pathname = parsedUrl.pathname;
-
-        // If it's a messenger.com link or facebook.com/messages link, keep it in the app (main window)
-        if (hostname === 'www.messenger.com' || hostname === 'm.messenger.com' ||
-          ((hostname === 'www.facebook.com' || hostname === 'm.facebook.com') && pathname.startsWith('/messages'))) {
-          mainWindow.loadURL(url);
-          if (mainWindow.isMinimized()) mainWindow.restore();
-          mainWindow.focus();
+          // All other links (external sites, l.facebook.com redirects, etc.) -> Open in System Browser
+          safeOpenExternal(url);
+          return { action: 'deny' };
+        } catch (e) {
+          console.error('Window open handler error:', e);
           return { action: 'deny' };
         }
+      });
 
-        // If it's a specific facebook auth link, allow it to open a popup window (standard behavior)
-        // We do NOT force the main window to navigate, preventing white-out on shims.
-        if ((hostname === 'facebook.com' || hostname.endsWith('.facebook.com')) &&
-          (pathname.includes('/login') || pathname.includes('/dialog/') || pathname.includes('/checkpoint'))) {
-          return { action: 'allow' };
-        }
+      targetWebContents.on('did-create-window', (childWindow) => {
+        attachNavigationGuards(childWindow.webContents);
+      });
+    }
 
-        // All other links (external sites, l.facebook.com redirects, etc.) -> Open in System Browser
-        safeOpenExternal(url);
-        return { action: 'deny' };
-      } catch (e) {
-        console.error('Window open handler error:', e);
-        return { action: 'deny' };
-      }
-    });
+    attachNavigationGuards(mainWindow.webContents);
   }
 
   // This method will be called when Electron has finished
@@ -1170,7 +1221,7 @@ if (!gotTheLock) {
       });
     } catch (err) {
       console.error('Failed to start application:', err);
-      dialog.showErrorBox('Startup Error', `Failed to start application: ${err.message}`);
+      dialog.showErrorBox(t('startupError'), t('startupErrorMessage').replace('{error}', err.message));
     }
   }).catch(err => {
     console.error('app.whenReady failed:', err);
