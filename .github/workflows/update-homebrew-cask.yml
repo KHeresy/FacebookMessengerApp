@@ -142,6 +142,16 @@ jobs:
               "version": os.environ["SCOOP_VERSION"],
               "url": os.environ["SCOOP_URL"],
               "hash": os.environ["SCOOP_SHA256"],
+              "pre_uninstall": [
+                  "if ($cmd -eq 'uninstall') {",
+                  "    $runKey = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run'",
+                  "    $entryName = 'electron.app.Facebook Messenger'",
+                  "    $entry = (Get-ItemProperty -Path $runKey -Name $entryName -ErrorAction SilentlyContinue).$entryName",
+                  "    if ($entry -and $entry -like \"*\\apps\\$app\\*\") {",
+                  "        Remove-ItemProperty -Path $runKey -Name $entryName -ErrorAction SilentlyContinue",
+                  "    }",
+                  "}",
+              ],
           })
           manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
           PY

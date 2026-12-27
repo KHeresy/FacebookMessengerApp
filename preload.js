@@ -355,14 +355,34 @@ ipcRenderer.on('toggle-top-bar', (event, hide) => {
     setTopBarVisibility(hide);
 });
 
+// Language-independent selectors first; localized aria-labels are only a
+// fallback for the notification bell (a div[role=button] without href) and are
+// scoped to the top banner so same-named controls elsewhere are unaffected.
+const NOTIFICATION_BELL_LABELS = [
+    'Notifications',      // en / fr
+    '通知',               // zh-TW / zh-CN / zh-HK / ja
+    '알림',               // ko
+    'Notificaciones',     // es
+    'Notificações',       // pt
+    'Benachrichtigungen', // de
+    'Notifiche',          // it
+    'Thông báo',          // vi
+    'การแจ้งเตือน',       // th
+    'Pemberitahuan',      // id
+    'Уведомления'         // ru
+];
+
 function injectStyles() {
+    const labelSelectors = [...new Set(NOTIFICATION_BELL_LABELS)]
+        .map(label => `[role="banner"] [aria-label="${label.replace(/["\\]/g, '\\$&')}"]`);
     const style = document.createElement('style');
+    style.id = 'fbm-hide-notifications-style';
     style.textContent = `
-        div[aria-label="Notifications"], div[aria-label="通知"],
-        a[href*="/notifications/"] { display: none !important; }
-        div[aria-label="Notifications"] span, div[aria-label="通知"] span { display: none !important; }
+        a[href*="/notifications/"],
+        [role="banner"] a[href*="/notifications"],
+        ${labelSelectors.join(',\n        ')} { display: none !important; }
     `;
-    document.head.appendChild(style);
+    (document.head || document.documentElement).appendChild(style);
 }
 
 function drawBadge(count) {

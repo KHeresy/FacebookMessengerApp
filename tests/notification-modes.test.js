@@ -5,10 +5,13 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-function startApp() {
+function startApp(options = {}) {
+  const { execPath, existingFiles = [] } = options;
   const handlers = new EventEmitter();
   const notifications = [];
   const savedConfigs = [];
+  const loginItemGetCalls = [];
+  const loginItemSetCalls = [];
   const timers = new Map();
   let nextTimer = 0;
   let now = 0;
@@ -52,7 +55,13 @@ function startApp() {
   app.getPath = () => 'test-user-data';
   app.requestSingleInstanceLock = () => true;
   app.whenReady = () => Promise.resolve();
-  app.getLoginItemSettings = () => ({ openAtLogin: false });
+  app.getLoginItemSettings = (...args) => {
+    loginItemGetCalls.push(args);
+    return { openAtLogin: false };
+  };
+  app.setLoginItemSettings = (...args) => {
+    loginItemSetCalls.push(args);
+  };
   app.getVersion = () => '1.4.0';
   app.setAppUserModelId = () => {};
 
@@ -75,12 +84,23 @@ function startApp() {
     clipboard: {}
   };
   const configFile = path.join('test-user-data', 'config.json');
+  const tempFiles = new Map();
   const fileSystem = {
-    existsSync: () => false,
+    existsSync: name => tempFiles.has(name) || existingFiles.includes(name),
     readFileSync: () => '',
     writeFileSync: (name, content) => {
-      assert.equal(name, configFile);
-      savedConfigs.push(JSON.parse(content));
+      assert.equal(name, `${configFile}.tmp`);
+      tempFiles.set(name, content);
+    },
+    renameSync: (from, to) => {
+      assert.equal(from, `${configFile}.tmp`);
+      assert.equal(to, configFile);
+      assert.ok(tempFiles.has(from));
+      savedConfigs.push(JSON.parse(tempFiles.get(from)));
+      tempFiles.delete(from);
+    },
+    unlinkSync: name => {
+      tempFiles.delete(name);
     }
   };
   const clock = { now: () => now };
@@ -94,7 +114,7 @@ function startApp() {
       if (name === './translations') return require('../translations');
       throw new Error(`Unexpected dependency: ${name}`);
     },
-    process: { argv: [], platform: 'win32', versions: {} },
+    process: { argv: [], platform: 'win32', versions: {}, execPath },
     __dirname: path.join(__dirname, '..'),
     console,
     Date: clock,
@@ -116,6 +136,8 @@ function startApp() {
     permissions,
     notifications,
     savedConfigs,
+    loginItemGetCalls,
+    loginItemSetCalls,
     tick: value => { now = value; },
     advance: duration => {
       const target = now + duration;
@@ -1312,4 +1334,33 @@ test('Facebook E2EE conversation links are scanned and their IPC notification is
   assert.equal(state.notifications.length, 1);
   assert.equal(state.notifications[0].title, 'Name 27146404911639725');
   assert.equal(state.notifications[0].body, 'New E2EE message');
+});
+
+test('Scoop versioned install normalizes startup login item path to current junction', async () => {
+  const currentExe = 'C:\\Users\\test\\scoop\\apps\\facebook-messenger-app\\current\\Facebook Messenger.exe';
+  const versionedExe = 'C:\\Users\\test\\scoop\\apps\\facebook-messenger-app\\1.7.0.20261227\\Facebook Messenger.exe';
+  const state = startApp({ execPath: versionedExe, existingFiles: [currentExe] });
+  await state.ready();
+
+  assert.equal(JSON.stringify(state.loginItemGetCalls), JSON.stringify([[{ path: currentExe }]]));
+
+  const view = state.menu.find(item => item.label === '檢視');
+  const startup = view.submenu.find(item => item.label === '開機自動啟動');
+  startup.click({ checked: true });
+
+  assert.equal(JSON.stringify(state.loginItemSetCalls), JSON.stringify([[{ openAtLogin: true, path: currentExe }]]));
+});
+
+test('non-Scoop install leaves login item path unset', async () => {
+  const nsisExe = 'C:\\Users\\test\\AppData\\Local\\Programs\\fbm\\Facebook Messenger.exe';
+  const state = startApp({ execPath: nsisExe });
+  await state.ready();
+
+  assert.equal(JSON.stringify(state.loginItemGetCalls), JSON.stringify([[]]));
+
+  const view = state.menu.find(item => item.label === '檢視');
+  const startup = view.submenu.find(item => item.label === '開機自動啟動');
+  startup.click({ checked: true });
+
+  assert.equal(JSON.stringify(state.loginItemSetCalls), JSON.stringify([[{ openAtLogin: true }]]));
 });

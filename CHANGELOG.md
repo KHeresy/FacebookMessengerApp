@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 Note: If only the date suffix at the end of the version changes (e.g., v1.3.0.YYYYMMDD), it represents a release with only third-party package (Electron) updates.
 
 
+## [v1.7.0] - 2026-12-27
+- fix: Enforce HTTPS and apply navigation guards to Facebook auth popup windows without the app preload script
+- fix: Validate main-window source for `copy-to-clipboard` (with type and length checks) and `get-hide-top-bar` IPC handlers
+- fix: Escape dynamic values in the load-failure error page HTML
+- fix: Keep references to active native `Notification` instances so Windows does not garbage-collect them before click handling
+- fix: Write `config.json` atomically via a temporary file and rename to avoid corruption on crash
+- fix: Normalize Scoop launch-at-startup login item paths to `current` and clean up the Run entry in Scoop `pre_uninstall`
+- improve: Localize remaining dialog buttons and error titles (`OK`, `Update Check Failed`, `Startup Error`)
+- improve: Hide Facebook notifications using language-independent `href` selectors with a banner-scoped multi-language `aria-label` fallback list
+- refactor: Remove redundant `ready-to-show` listener since the window opens with `show: true`
+- test: Verify Scoop login item path normalization and atomic config write behavior (51 tests)
+- build: Use an explicit allowlist in `electron-builder` `files` config so tests, docs, and unused files are excluded from packaged builds
+- build: Bump Electron to 45.8.2
+
 ## [v1.6.0] - 2026-10-10
 - improve: Drive Windows taskbar unread artwork from conversation blue dots, with a stable clear delay and unavailable-list state preservation
 - fix: Scan blue dots independently of preview parsing and keep queued preview notifications when dismissing the taskbar indicator
