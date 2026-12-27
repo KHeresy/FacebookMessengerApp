@@ -6,7 +6,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 function startApp(options = {}) {
-  const { execPath, existingFiles = [] } = options;
+  const { execPath, existingFiles = [], pathModule = path } = options;
   const handlers = new EventEmitter();
   const notifications = [];
   const savedConfigs = [];
@@ -83,7 +83,7 @@ function startApp(options = {}) {
     ipcMain: handlers,
     clipboard: {}
   };
-  const configFile = path.join('test-user-data', 'config.json');
+  const configFile = pathModule.join('test-user-data', 'config.json');
   const tempFiles = new Map();
   const fileSystem = {
     existsSync: name => tempFiles.has(name) || existingFiles.includes(name),
@@ -110,7 +110,7 @@ function startApp(options = {}) {
       if (name === 'electron') return electron;
       if (name === 'electron-window-state') return () => ({ manage: () => {} });
       if (name === 'fs') return fileSystem;
-      if (name === 'path') return path;
+      if (name === 'path') return pathModule;
       if (name === './translations') return require('../translations');
       throw new Error(`Unexpected dependency: ${name}`);
     },
@@ -1339,7 +1339,7 @@ test('Facebook E2EE conversation links are scanned and their IPC notification is
 test('Scoop versioned install normalizes startup login item path to current junction', async () => {
   const currentExe = 'C:\\Users\\test\\scoop\\apps\\facebook-messenger-app\\current\\Facebook Messenger.exe';
   const versionedExe = 'C:\\Users\\test\\scoop\\apps\\facebook-messenger-app\\1.7.0.20261227\\Facebook Messenger.exe';
-  const state = startApp({ execPath: versionedExe, existingFiles: [currentExe] });
+  const state = startApp({ execPath: versionedExe, existingFiles: [currentExe], pathModule: path.win32 });
   await state.ready();
 
   assert.equal(JSON.stringify(state.loginItemGetCalls), JSON.stringify([[{ path: currentExe }]]));
@@ -1353,7 +1353,7 @@ test('Scoop versioned install normalizes startup login item path to current junc
 
 test('non-Scoop install leaves login item path unset', async () => {
   const nsisExe = 'C:\\Users\\test\\AppData\\Local\\Programs\\fbm\\Facebook Messenger.exe';
-  const state = startApp({ execPath: nsisExe });
+  const state = startApp({ execPath: nsisExe, pathModule: path.win32 });
   await state.ready();
 
   assert.equal(JSON.stringify(state.loginItemGetCalls), JSON.stringify([[]]));

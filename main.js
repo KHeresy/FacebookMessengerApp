@@ -234,14 +234,10 @@ if (!gotTheLock) {
   }
 
   const activeNotifications = new Set();
-  const MAX_ACTIVE_NOTIFICATIONS = 50;
 
   function displayNotification(options) {
     const notification = new Notification(options);
     activeNotifications.add(notification);
-    if (activeNotifications.size > MAX_ACTIVE_NOTIFICATIONS) {
-      activeNotifications.delete(activeNotifications.values().next().value);
-    }
 
     const release = () => activeNotifications.delete(notification);
 
