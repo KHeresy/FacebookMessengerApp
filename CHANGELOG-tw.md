@@ -15,7 +15,8 @@
 - improve: 補齊其餘對話框按鈕與錯誤標題的翻譯（`OK`、`Update Check Failed`、`Startup Error`）
 - improve: 隱藏 Facebook 通知改以不依賴語言的 `href` 選取器為主，並將多語言 `aria-label` 備援限定於 `[role="banner"]` 內
 - refactor: 移除與 `show: true` 重複的 `ready-to-show` 監聽器
-- test: 驗證 Scoop 啟動路徑正規化與設定檔原子寫入（共 51 項測試）
+- perf: 將 `MutationObserver` 防抖改為 500ms 節流（含尾端執行）、備援輪詢放寬至 3 秒，並減少未讀藍點偵測的 DOM 與排版查詢
+- test: 驗證 Scoop 啟動路徑正規化、設定檔原子寫入與 preload 效能優化（共 53 項測試）
 - build: 將 `electron-builder` 的 `files` 設定改為白名單，避免將測試、文件等不必要檔案打包進安裝檔
 - build: 升級 Electron 至 45.8.2
 

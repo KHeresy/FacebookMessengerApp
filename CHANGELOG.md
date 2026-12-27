@@ -15,7 +15,8 @@ Note: If only the date suffix at the end of the version changes (e.g., v1.3.0.YY
 - improve: Localize remaining dialog buttons and error titles (`OK`, `Update Check Failed`, `Startup Error`)
 - improve: Hide Facebook notifications using language-independent `href` selectors with a banner-scoped multi-language `aria-label` fallback list
 - refactor: Remove redundant `ready-to-show` listener since the window opens with `show: true`
-- test: Verify Scoop login item path normalization and atomic config write behavior (51 tests)
+- perf: Replace `MutationObserver` debounce with a 500ms trailing throttle, relax fallback polling to 3s, and reduce layout/DOM queries in unread dot detection
+- test: Verify Scoop login item path normalization, atomic config writes, and preload performance optimizations (53 tests)
 - build: Use an explicit allowlist in `electron-builder` `files` config so tests, docs, and unused files are excluded from packaged builds
 - build: Bump Electron to 45.8.2
 
